@@ -42,6 +42,28 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Hide scrollbars cleanly everywhere while keeping wheel/touch scrolling */
+html,
+body,
+.pip-grid,
+.picker-list,
+.drawer-body,
+.region-tabs {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+.pip-grid::-webkit-scrollbar,
+.picker-list::-webkit-scrollbar,
+.drawer-body::-webkit-scrollbar,
+.region-tabs::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 .sr-only-media {
   position: fixed;
   width: 1px;
@@ -1211,6 +1233,7 @@ kbd {
 }
 
 .pip-shell {
+  position: relative;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -1220,15 +1243,32 @@ kbd {
 }
 
 .pip-toolbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 10px;
+  padding: 5px 10px;
   border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--surface-solid) 75%, transparent);
+  background: color-mix(in srgb, var(--surface-solid) 88%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   user-select: none;
-  flex-shrink: 0;
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.pip-shell:hover .pip-toolbar,
+.pip-shell:focus-within .pip-toolbar {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
 }
 
 .pip-toolbar__brand {

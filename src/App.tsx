@@ -6,6 +6,8 @@ import {
   Clock,
   Globe,
   Layers,
+  Maximize2,
+  Minimize2,
   Monitor,
   Palette,
   PictureInPicture2,
@@ -315,11 +317,34 @@ export const App: React.FC = () => {
       } else if (e.key.toLowerCase() === 'p') {
         e.preventDefault();
         handlePrimaryPinClick();
+      } else if (e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        toggleFullscreen();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handlePrimaryPinClick]);
+
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch {
+      showToast('Fullscreen is not supported in this browser');
+    }
+  };
 
   // Zone mutations
   const handleToggleZone = useCallback((timeZone: string) => {
@@ -388,7 +413,7 @@ export const App: React.FC = () => {
 
   return (
     <div className="app-shell">
-      {/* Hidden elements for Video PiP fallback */}
+      {/* Hidden elements for Chromeless Video PiP */}
       <canvas ref={canvasRef} className="sr-only-media" />
       <video ref={videoRef} muted playsInline className="sr-only-media" />
 
@@ -439,6 +464,16 @@ export const App: React.FC = () => {
           <button
             type="button"
             className="btn btn--ghost"
+            onClick={toggleFullscreen}
+            title={isFullscreen ? 'Exit Fullscreen (F)' : 'Fullscreen — hide browser bar (F)'}
+            aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+          >
+            {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+          </button>
+
+          <button
+            type="button"
+            className="btn btn--ghost"
             onClick={handleShareConfig}
             title="Copy shareable link with your selected clocks and theme"
             aria-label="Copy shareable setup link"
@@ -452,7 +487,7 @@ export const App: React.FC = () => {
               type="button"
               className={`btn ${isPinned ? 'btn--active-pin' : 'btn--primary'}`}
               onClick={handlePrimaryPinClick}
-              title="Pop out a persistent, resizable floating clock on your screen (Shortcut: P)"
+              title="Pop out a chromeless, resizable always-on-top clock (Shortcut: P)"
             >
               {isPinned ? <PinOff size={16} /> : <Pin size={16} />}
               <span>{isPinned ? 'Unpin Screen' : 'Pin to Screen'}</span>
@@ -474,45 +509,45 @@ export const App: React.FC = () => {
                 <button
                   type="button"
                   className="dropdown-item"
-                  onClick={() => launchPinMode('doc-pip')}
-                  disabled={!capabilities.docPip}
-                >
-                  <PictureInPicture2 size={16} />
-                  <div>
-                    <div className="dropdown-item__title">
-                      Always-on-Top Window
-                      {capabilities.recommended === 'doc-pip' && (
-                        <span className="tag">Best</span>
-                      )}
-                    </div>
-                    <div className="dropdown-item__desc">
-                      {capabilities.docPip
-                        ? 'Interactive, resizable, floats above all apps (Document PiP)'
-                        : 'Requires Chrome, Edge, or Opera on desktop'}
-                    </div>
-                  </div>
-                  {activePinMode === 'doc-pip' && <Check size={14} className="accent-icon" />}
-                </button>
-
-                <button
-                  type="button"
-                  className="dropdown-item"
                   onClick={() => launchPinMode('video-pip')}
                   disabled={!capabilities.videoPip}
                 >
                   <Monitor size={16} />
                   <div>
                     <div className="dropdown-item__title">
-                      Video Picture-in-Picture
+                      Chromeless Float
                       {capabilities.recommended === 'video-pip' && (
+                        <span className="tag">No URL Bar</span>
+                      )}
+                    </div>
+                    <div className="dropdown-item__desc">
+                      Pure borderless always-on-top PiP — no URL bar, no scrollbars, resizable
+                    </div>
+                  </div>
+                  {activePinMode === 'video-pip' && <Check size={14} className="accent-icon" />}
+                </button>
+
+                <button
+                  type="button"
+                  className="dropdown-item"
+                  onClick={() => launchPinMode('doc-pip')}
+                  disabled={!capabilities.docPip}
+                >
+                  <PictureInPicture2 size={16} />
+                  <div>
+                    <div className="dropdown-item__title">
+                      Interactive Window
+                      {capabilities.recommended === 'doc-pip' && (
                         <span className="tag">Best</span>
                       )}
                     </div>
                     <div className="dropdown-item__desc">
-                      Universal always-on-top floating PiP (Safari, Chrome, Edge)
+                      {capabilities.docPip
+                        ? 'Clickable theme/layout buttons inside float (browser shows slim origin bar)'
+                        : 'Requires Chrome, Edge, or Opera on desktop'}
                     </div>
                   </div>
-                  {activePinMode === 'video-pip' && <Check size={14} className="accent-icon" />}
+                  {activePinMode === 'doc-pip' && <Check size={14} className="accent-icon" />}
                 </button>
 
                 <button
