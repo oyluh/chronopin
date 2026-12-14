@@ -204,7 +204,7 @@ export function getZoneCatalog(): ZoneMeta[] {
 
 export function formatRelativeDiff(targetOffsetMin: number, baseOffsetMin: number): string {
   const diff = targetOffsetMin - baseOffsetMin;
-  if (diff === 0) return 'Local';
+  if (diff === 0) return 'Base';
   const sign = diff > 0 ? '+' : '-';
   const abs = Math.abs(diff);
   const h = Math.floor(abs / 60);

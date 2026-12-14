@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   Clock,
+  Compass,
   Globe,
   Layers,
   Maximize2,
@@ -14,15 +15,18 @@ import {
   Pin,
   PinOff,
   Plus,
+  RefreshCw,
   RotateCcw,
   Share2,
   SlidersHorizontal,
 } from 'lucide-react';
 import { ClockSettings, FormattedZoneTime, PinMode, SelectedZone } from './types/clock';
-import { formatZoneTime, getLocalTimeZone } from './utils/timezones';
+import { formatCityName, formatUtcOffset, formatZoneTime, getLocalTimeZone, getOffsetMinutes } from './utils/timezones';
+import { formatSyncOffset, syncAccurateTimeAndZone } from './utils/timeSync';
 import { buildThemeCssVars, resolvePalette } from './utils/themes';
 import {
   createShareUrl,
+  hasSavedZones,
   loadSettings,
   loadZones,
   saveSettings,
@@ -36,18 +40,31 @@ import {
   renderClocksToCanvas,
 } from './utils/pipHelpers';
 import { ClockCard } from './components/ClockCard';
-import { TimezonePickerModal } from './components/TimezonePickerModal';
+import { PickerMode, TimezonePickerModal } from './components/TimezonePickerModal';
 import { ThemeCustomizer } from './components/ThemeCustomizer';
 import { FloatingClockView } from './components/FloatingClockView';
 import { InPageFloatingOverlay } from './components/InPageFloatingOverlay';
 
 export const App: React.FC = () => {
+  const initialHadSavedZones = useRef<boolean>(hasSavedZones());
   const [zones, setZones] = useState<SelectedZone[]>(() => loadZones());
   const [settings, setSettings] = useState<ClockSettings>(() => loadSettings());
+  const [timeOffsetMs, setTimeOffsetMs] = useState<number>(0);
+  const [syncState, setSyncState] = useState<{
+    status: 'syncing' | 'network' | 'device';
+    detectedTimeZone: string;
+    provider?: string;
+    syncedAt?: number;
+  }>(() => ({
+    status: 'syncing',
+    detectedTimeZone: getLocalTimeZone(),
+  }));
   const [now, setNow] = useState<Date>(() => new Date());
   const [offsetMinutes, setOffsetMinutes] = useState<number>(0);
 
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerMode, setPickerMode] = useState<PickerMode>('add');
+  const [editingZoneId, setEditingZoneId] = useState<string | null>(null);
   const [themeOpen, setThemeOpen] = useState(false);
   const [pinMenuOpen, setPinMenuOpen] = useState(false);
   const [scrubberOpen, setScrubberOpen] = useState(false);
@@ -63,7 +80,7 @@ export const App: React.FC = () => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const pinMenuRef = useRef<HTMLDivElement | null>(null);
 
-  const baseTimeZone = useMemo(() => getLocalTimeZone(), []);
+  const baseTimeZone = settings.baseTimeZone || syncState.detectedTimeZone;
   const capabilities = useMemo(() => detectPinCapabilities(), []);
 
   const showToast = useCallback((msg: string) => {
@@ -76,17 +93,74 @@ export const App: React.FC = () => {
     return () => window.clearTimeout(id);
   }, [toast]);
 
+  const runTimeSync = useCallback(
+    async (manual = false) => {
+      setSyncState((prev) => ({ ...prev, status: 'syncing' }));
+      const res = await syncAccurateTimeAndZone();
+      setTimeOffsetMs(res.offsetMs);
+      setNow(new Date(Date.now() + res.offsetMs));
+      setSyncState({
+        status: res.source,
+        detectedTimeZone: res.detectedTimeZone,
+        provider: res.provider,
+        syncedAt: res.syncedAt,
+      });
+
+      // On a fresh session, align the initial auto-primary card to the accurate network timezone
+      if (!initialHadSavedZones.current && res.source === 'network') {
+        initialHadSavedZones.current = true;
+        setZones((prev) => {
+          const primaryIdx = prev.findIndex((z) => z.id === 'auto-primary-0');
+          if (primaryIdx === -1) return prev;
+          if (prev[primaryIdx].timeZone === res.detectedTimeZone) return prev;
+          const duplicateIdx = prev.findIndex(
+            (z, i) => i !== primaryIdx && z.timeZone === res.detectedTimeZone
+          );
+          if (duplicateIdx !== -1) {
+            return prev.filter((_, i) => i !== primaryIdx);
+          }
+          return prev.map((z, i) =>
+            i === primaryIdx ? { ...z, timeZone: res.detectedTimeZone } : z
+          );
+        });
+      }
+
+      if (manual) {
+        showToast(
+          res.source === 'network'
+            ? `Synced with accurate network time (${formatCityName(res.detectedTimeZone)})`
+            : 'Offline — using device clock'
+        );
+      }
+    },
+    [showToast]
+  );
+
+  useEffect(() => {
+    runTimeSync(false);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        const age = syncState.syncedAt ? Date.now() - syncState.syncedAt : Infinity;
+        if (age > 5 * 60 * 1000) {
+          runTimeSync(false);
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [runTimeSync]);
+
   // Persist zones & settings
   useEffect(() => saveZones(zones), [zones]);
   useEffect(() => saveSettings(settings), [settings]);
 
-  // Precision aligned clock ticker (zero drift, ultra-low CPU)
+  // Precision aligned clock ticker (synced to network offset, zero drift, ultra-low CPU)
   useEffect(() => {
     const needsRaf = settings.smoothSweep && settings.clockStyle !== 'digital';
     if (needsRaf) {
       let rafId = 0;
       const loop = () => {
-        setNow(new Date());
+        setNow(new Date(Date.now() + timeOffsetMs));
         rafId = requestAnimationFrame(loop);
       };
       rafId = requestAnimationFrame(loop);
@@ -95,14 +169,14 @@ export const App: React.FC = () => {
 
     let timerId = 0;
     const schedule = () => {
-      const current = new Date();
+      const current = new Date(Date.now() + timeOffsetMs);
       setNow(current);
       const msUntilNextSecond = 1000 - current.getMilliseconds() + 4;
       timerId = window.setTimeout(schedule, msUntilNextSecond);
     };
     schedule();
     return () => window.clearTimeout(timerId);
-  }, [settings.smoothSweep, settings.clockStyle]);
+  }, [settings.smoothSweep, settings.clockStyle, timeOffsetMs]);
 
   // Effective date (live or scrubbed for meeting planning)
   const displayDate = useMemo(() => {
@@ -118,6 +192,13 @@ export const App: React.FC = () => {
     }
     return map;
   }, [zones, displayDate, baseTimeZone, settings.use24Hour]);
+
+  // Only show explicitly pinned zones on the floating screen (or all if none are pinned)
+  const explicitlyPinnedZones = useMemo(() => zones.filter((z) => z.pinned), [zones]);
+  const pinnedZones = useMemo(
+    () => (explicitlyPinnedZones.length > 0 ? explicitlyPinnedZones : zones),
+    [explicitlyPinnedZones, zones]
+  );
 
   // Resolve theme palette & CSS variables
   const palette = useMemo(
@@ -140,11 +221,11 @@ export const App: React.FC = () => {
     }
   }, [cssVars, palette.bg, portalWindow]);
 
-  // Keep Video PiP canvas updated whenever active
+  // Keep Video PiP canvas updated whenever active (renders only pinnedZones)
   useEffect(() => {
     if (activePinMode !== 'video-pip' || !canvasRef.current) return;
-    renderClocksToCanvas(canvasRef.current, zones, formattedMap, palette, settings);
-  }, [activePinMode, zones, formattedMap, palette, settings]);
+    renderClocksToCanvas(canvasRef.current, pinnedZones, formattedMap, palette, settings);
+  }, [activePinMode, pinnedZones, formattedMap, palette, settings]);
 
   // Close Pin dropdown on outside click
   useEffect(() => {
@@ -176,14 +257,14 @@ export const App: React.FC = () => {
     setActivePinMode(null);
   }, [portalWindow]);
 
-  // Launch chosen persistent mode
+  // Launch chosen persistent mode (renders only pinnedZones)
   const launchPinMode = useCallback(
     async (mode: PinMode) => {
       setPinMenuOpen(false);
       await closeFloating();
 
-      const defaultWidth = zones.length === 1 ? 320 : 480;
-      const defaultHeight = Math.min(520, Math.max(180, 108 + Math.ceil(zones.length / 2) * 164));
+      const defaultWidth = pinnedZones.length === 1 ? 320 : 480;
+      const defaultHeight = Math.min(520, Math.max(180, 108 + Math.ceil(pinnedZones.length / 2) * 164));
 
       if (mode === 'doc-pip') {
         if (!capabilities.docPip || !window.documentPictureInPicture) {
@@ -232,7 +313,7 @@ export const App: React.FC = () => {
           const video = videoRef.current;
           if (!canvas || !video) return;
 
-          renderClocksToCanvas(canvas, zones, formattedMap, palette, settings);
+          renderClocksToCanvas(canvas, pinnedZones, formattedMap, palette, settings);
           const stream = canvas.captureStream(10);
           video.srcObject = stream;
           await video.play();
@@ -290,7 +371,7 @@ export const App: React.FC = () => {
       setActivePinMode('overlay');
       showToast('Floating widget active — drag title bar to move, corner to resize');
     },
-    [capabilities, closeFloating, cssVars, formattedMap, palette, settings, showToast, zones]
+    [capabilities, closeFloating, cssVars, formattedMap, palette, pinnedZones, settings, showToast]
   );
 
   const handlePrimaryPinClick = useCallback(() => {
@@ -301,6 +382,24 @@ export const App: React.FC = () => {
     }
   }, [activePinMode, capabilities.recommended, closeFloating, launchPinMode]);
 
+  const openAddPicker = useCallback(() => {
+    setPickerMode('add');
+    setEditingZoneId(null);
+    setPickerOpen(true);
+  }, []);
+
+  const openEditPicker = useCallback((id: string) => {
+    setPickerMode('replace');
+    setEditingZoneId(id);
+    setPickerOpen(true);
+  }, []);
+
+  const openBasePicker = useCallback(() => {
+    setPickerMode('base');
+    setEditingZoneId(null);
+    setPickerOpen(true);
+  }, []);
+
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -310,7 +409,7 @@ export const App: React.FC = () => {
 
       if (e.key === '/') {
         e.preventDefault();
-        setPickerOpen(true);
+        openAddPicker();
       } else if (e.key.toLowerCase() === 't') {
         e.preventDefault();
         setThemeOpen((v) => !v);
@@ -324,7 +423,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handlePrimaryPinClick]);
+  }, [handlePrimaryPinClick, openAddPicker]);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -363,6 +462,44 @@ export const App: React.FC = () => {
       ];
     });
   }, []);
+
+  const handleSelectTimeZone = useCallback(
+    (timeZone: string) => {
+      if (pickerMode === 'replace' && editingZoneId) {
+        setZones((prev) =>
+          prev.map((z) => (z.id === editingZoneId ? { ...z, timeZone } : z))
+        );
+        showToast(`Changed timezone to ${formatCityName(timeZone)}`);
+      } else if (pickerMode === 'base') {
+        setSettings((prev) => ({ ...prev, baseTimeZone: timeZone }));
+        showToast(`Base reference set to ${formatCityName(timeZone)}`);
+      }
+    },
+    [editingZoneId, pickerMode, showToast]
+  );
+
+  const handleTogglePin = useCallback(
+    (id: string) => {
+      setZones((prev) => {
+        const target = prev.find((z) => z.id === id);
+        if (!target) return prev;
+        const nextPinned = !target.pinned;
+        const name = target.label?.trim() || formatCityName(target.timeZone);
+        showToast(
+          nextPinned
+            ? `Pinned ${name} to floating screen`
+            : `Unpinned ${name} from floating screen`
+        );
+        return prev.map((z) => (z.id === id ? { ...z, pinned: nextPinned } : z));
+      });
+    },
+    [showToast]
+  );
+
+  const handleClearPins = useCallback(() => {
+    setZones((prev) => prev.map((z) => ({ ...z, pinned: false })));
+    showToast('Cleared screen pins — floating screen will show all clocks');
+  }, [showToast]);
 
   const handleRemoveZone = useCallback((id: string) => {
     setZones((prev) => (prev.length <= 1 ? prev : prev.filter((z) => z.id !== id)));
@@ -433,7 +570,7 @@ export const App: React.FC = () => {
           <button
             type="button"
             className="btn btn--secondary"
-            onClick={() => setPickerOpen(true)}
+            onClick={openAddPicker}
             title="Add or remove worldwide timezones (Shortcut: /)"
           >
             <Plus size={16} />
@@ -490,7 +627,13 @@ export const App: React.FC = () => {
               title="Pop out a chromeless, resizable always-on-top clock (Shortcut: P)"
             >
               {isPinned ? <PinOff size={16} /> : <Pin size={16} />}
-              <span>{isPinned ? 'Unpin Screen' : 'Pin to Screen'}</span>
+              <span>
+                {isPinned
+                  ? 'Unpin Screen'
+                  : explicitlyPinnedZones.length > 0
+                    ? `Pin to Screen (${explicitlyPinnedZones.length})`
+                    : 'Pin to Screen'}
+              </span>
             </button>
             <button
               type="button"
@@ -646,6 +789,72 @@ export const App: React.FC = () => {
 
       {/* Main Clocks Workspace */}
       <main className="workspace">
+        <div className="status-strip">
+          <div className="status-strip__group">
+            <span
+              className={`live-dot ${
+                syncState.status === 'network'
+                  ? 'is-live'
+                  : syncState.status === 'syncing'
+                    ? 'is-preview'
+                    : 'is-offline'
+              }`}
+            />
+            <span className="status-strip__label">
+              {syncState.status === 'syncing'
+                ? 'Syncing accurate network time…'
+                : syncState.status === 'network'
+                  ? `Network Time · ${formatSyncOffset(timeOffsetMs)}`
+                  : 'Offline · Using device clock'}
+            </span>
+            <button
+              type="button"
+              className="icon-btn icon-btn--xs"
+              onClick={() => runTimeSync(true)}
+              title="Re-sync accurate network time & timezone"
+              aria-label="Re-sync network time"
+            >
+              <RefreshCw size={12} className={syncState.status === 'syncing' ? 'spin' : ''} />
+            </button>
+          </div>
+
+          <div className="status-strip__group">
+            <button
+              type="button"
+              className="status-pill"
+              onClick={openBasePicker}
+              title="Change reference (base) timezone"
+            >
+              <Compass size={13} />
+              <span>
+                Base: <strong>{formatCityName(baseTimeZone)}</strong> ({formatUtcOffset(getOffsetMinutes(displayDate, baseTimeZone))})
+              </span>
+            </button>
+
+            {explicitlyPinnedZones.length > 0 ? (
+              <div className="status-pill status-pill--accent">
+                <Pin size={12} />
+                <span>
+                  Screen Pin: <strong>{explicitlyPinnedZones.length}</strong> of {zones.length}
+                </span>
+                <button
+                  type="button"
+                  className="status-pill__clear"
+                  onClick={handleClearPins}
+                  title="Clear screen pins (show all clocks)"
+                  aria-label="Clear screen pins"
+                >
+                  ×
+                </button>
+              </div>
+            ) : (
+              <span className="status-strip__hint">
+                Tap <Pin size={11} style={{ verticalAlign: '-1px' }} /> on any card to pin only selected clocks
+              </span>
+            )}
+          </div>
+        </div>
+
         <div className="clocks-grid">
           {zones.map((zone, index) => {
             const time = formattedMap.get(zone.id);
@@ -661,6 +870,8 @@ export const App: React.FC = () => {
                 onRemove={handleRemoveZone}
                 onRename={handleRenameZone}
                 onMove={handleMoveZone}
+                onTogglePin={handleTogglePin}
+                onEditTimeZone={openEditPicker}
               />
             );
           })}
@@ -668,7 +879,7 @@ export const App: React.FC = () => {
           <button
             type="button"
             className="add-zone-card"
-            onClick={() => setPickerOpen(true)}
+            onClick={openAddPicker}
           >
             <Plus size={22} />
             <span>Add Timezone</span>
@@ -696,6 +907,14 @@ export const App: React.FC = () => {
         now={displayDate}
         baseTimeZone={baseTimeZone}
         use24Hour={settings.use24Hour}
+        mode={pickerMode}
+        editingZone={editingZoneId ? zones.find((z) => z.id === editingZoneId) ?? null : null}
+        onSelectTimeZone={handleSelectTimeZone}
+        onResetBase={() => {
+          setSettings((prev) => ({ ...prev, baseTimeZone: undefined }));
+          showToast(`Base reverted to ${formatCityName(syncState.detectedTimeZone)}`);
+        }}
+        isCustomBase={Boolean(settings.baseTimeZone)}
       />
 
       <ThemeCustomizer
@@ -710,7 +929,7 @@ export const App: React.FC = () => {
         (activePinMode === 'doc-pip' || activePinMode === 'popup') &&
         createPortal(
           <FloatingClockView
-            zones={zones}
+            zones={pinnedZones}
             formattedMap={formattedMap}
             settings={settings}
             onUpdateSettings={setSettings}
@@ -725,7 +944,7 @@ export const App: React.FC = () => {
       {/* In-Page Draggable/Resizable Floating Widget */}
       {activePinMode === 'overlay' && (
         <InPageFloatingOverlay
-          zones={zones}
+          zones={pinnedZones}
           formattedMap={formattedMap}
           settings={settings}
           onUpdateSettings={setSettings}

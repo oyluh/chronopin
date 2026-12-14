@@ -2,6 +2,7 @@ export interface SelectedZone {
   id: string;
   timeZone: string;
   label?: string;
+  pinned?: boolean;
 }
 
 export type ClockStyle = 'digital' | 'analog' | 'hybrid';
@@ -56,6 +57,7 @@ export interface ClockSettings {
   customOverrides: CustomThemeOverrides;
   pipLayout: LayoutMode;
   smoothSweep: boolean;
+  baseTimeZone?: string;
 }
 
 export interface ZoneMeta {

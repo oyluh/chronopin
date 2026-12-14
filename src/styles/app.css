@@ -1437,3 +1437,127 @@ kbd {
     font-size: 0.82rem;
   }
 }
+
+/* ===== Sync Status Strip & Selective Pinning ===== */
+.status-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-bottom: 18px;
+  padding: 10px 14px;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  font-size: 0.8rem;
+}
+
+.status-strip__group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.status-strip__label {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.status-strip__hint {
+  color: var(--text-muted);
+  font-size: 0.76rem;
+}
+
+.live-dot.is-offline {
+  background: #94a3b8;
+  box-shadow: 0 0 0 4px rgba(148, 163, 184, 0.18);
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.77rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+}
+
+.status-pill:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  color: var(--text);
+}
+
+.status-pill strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.status-pill--accent {
+  cursor: default;
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.status-pill--accent strong {
+  color: var(--accent);
+}
+
+.status-pill__clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-left: 2px;
+  border-radius: 50%;
+  border: none;
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  color: var(--accent);
+  font-size: 0.85rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.status-pill__clear:hover {
+  background: var(--accent);
+  color: #06101b;
+}
+
+.clock-card--pinned {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+}
+
+.icon-btn--pinned {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.pill--pinned {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+@keyframes chronopin-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: chronopin-spin 0.9s linear infinite;
+}

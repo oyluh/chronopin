@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Globe, Plus, Search, X } from 'lucide-react';
+import { Check, Globe, Plus, RotateCcw, Search, X } from 'lucide-react';
 import { SelectedZone, ZoneMeta } from '../types/clock';
-import { formatZoneTime, getZoneCatalog } from '../utils/timezones';
+import { formatCityName, formatZoneTime, getZoneCatalog } from '../utils/timezones';
+
+export type PickerMode = 'add' | 'replace' | 'base';
 
 interface TimezonePickerModalProps {
   open: boolean;
@@ -11,6 +13,11 @@ interface TimezonePickerModalProps {
   now: Date;
   baseTimeZone: string;
   use24Hour: boolean;
+  mode?: PickerMode;
+  editingZone?: SelectedZone | null;
+  onSelectTimeZone?: (timeZone: string) => void;
+  onResetBase?: () => void;
+  isCustomBase?: boolean;
 }
 
 const REGION_FILTERS = ['All', 'America', 'Europe', 'Asia', 'Pacific', 'Africa', 'Atlantic', 'Indian', 'UTC'];
@@ -23,6 +30,11 @@ export const TimezonePickerModal: React.FC<TimezonePickerModalProps> = ({
   now,
   baseTimeZone,
   use24Hour,
+  mode = 'add',
+  editingZone = null,
+  onSelectTimeZone,
+  onResetBase,
+  isCustomBase = false,
 }) => {
   const [query, setQuery] = useState('');
   const [regionFilter, setRegionFilter] = useState('All');
@@ -68,22 +80,50 @@ export const TimezonePickerModal: React.FC<TimezonePickerModalProps> = ({
 
   if (!open) return null;
 
+  const heading =
+    mode === 'replace'
+      ? 'Change Clock Timezone'
+      : mode === 'base'
+        ? 'Reference (Base) Timezone'
+        : 'Worldwide Timezones';
+
+  const subtitle =
+    mode === 'replace' && editingZone
+      ? `Editing "${editingZone.label?.trim() || formatCityName(editingZone.timeZone)}" · pick any zone`
+      : mode === 'base'
+        ? `Current base: ${formatCityName(baseTimeZone)} · used for relative diffs`
+        : `${catalog.length} IANA zones available · ${selectedZones.length} selected`;
+
   return (
-    <div className="modal-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label="Add worldwide timezones">
+    <div className="modal-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label={heading}>
       <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div className="modal-title-row">
             <Globe size={18} className="accent-icon" />
             <div>
-              <h2>Worldwide Timezones</h2>
-              <p className="muted-caption">
-                {catalog.length} IANA zones available · {selectedZones.length} selected
-              </p>
+              <h2>{heading}</h2>
+              <p className="muted-caption">{subtitle}</p>
             </div>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
-            <X size={18} />
-          </button>
+          <div className="drawer-header-actions">
+            {mode === 'base' && isCustomBase && onResetBase && (
+              <button
+                type="button"
+                className="btn btn--secondary btn--sm"
+                onClick={() => {
+                  onResetBase();
+                  onClose();
+                }}
+                title="Revert to auto-detected network timezone"
+              >
+                <RotateCcw size={13} />
+                Auto
+              </button>
+            )}
+            <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
         <div className="picker-search">
@@ -129,14 +169,37 @@ export const TimezonePickerModal: React.FC<TimezonePickerModalProps> = ({
             </div>
           ) : (
             filtered.slice(0, 140).map((zone) => {
-              const isSelected = selectedSet.has(zone.timeZone);
+              const isSelected =
+                mode === 'replace'
+                  ? editingZone?.timeZone === zone.timeZone
+                  : mode === 'base'
+                    ? baseTimeZone === zone.timeZone
+                    : selectedSet.has(zone.timeZone);
               const preview = formatZoneTime(now, zone.timeZone, baseTimeZone, { use24Hour });
+              const actionLabel =
+                mode === 'add'
+                  ? isSelected
+                    ? 'Added'
+                    : 'Add'
+                  : isSelected
+                    ? 'Current'
+                    : mode === 'base'
+                      ? 'Set Base'
+                      : 'Select';
+
               return (
                 <button
                   key={zone.timeZone}
                   type="button"
                   className={`picker-row ${isSelected ? 'picker-row--selected' : ''}`}
-                  onClick={() => onToggleZone(zone.timeZone)}
+                  onClick={() => {
+                    if (mode === 'add') {
+                      onToggleZone(zone.timeZone);
+                    } else {
+                      onSelectTimeZone?.(zone.timeZone);
+                      onClose();
+                    }
+                  }}
                 >
                   <div className="picker-row__info">
                     <span className="picker-row__city">{zone.city}</span>
@@ -152,7 +215,7 @@ export const TimezonePickerModal: React.FC<TimezonePickerModalProps> = ({
                     </span>
                     <span className={`picker-row__badge ${isSelected ? 'is-added' : ''}`}>
                       {isSelected ? <Check size={14} /> : <Plus size={14} />}
-                      {isSelected ? 'Added' : 'Add'}
+                      {actionLabel}
                     </span>
                   </div>
                 </button>

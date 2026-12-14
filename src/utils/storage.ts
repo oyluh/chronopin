@@ -25,8 +25,17 @@ export const DEFAULT_SETTINGS: ClockSettings = {
   smoothSweep: false,
 };
 
-export function getDefaultZones(): SelectedZone[] {
-  const local = getLocalTimeZone();
+export function hasSavedZones(): boolean {
+  try {
+    if (window.location.hash.startsWith('#s=')) return true;
+    return Boolean(localStorage.getItem(STORAGE_KEY_ZONES));
+  } catch {
+    return false;
+  }
+}
+
+export function getDefaultZones(detectedTz?: string): SelectedZone[] {
+  const local = detectedTz || getLocalTimeZone();
   const candidates = [local, 'America/New_York', 'Europe/London', 'Asia/Tokyo'];
   const seen = new Set<string>();
   const result: SelectedZone[] = [];
@@ -35,9 +44,9 @@ export function getDefaultZones(): SelectedZone[] {
     if (!seen.has(tz)) {
       seen.add(tz);
       result.push({
-        id: `${tz}-${result.length}`,
+        id: result.length === 0 ? 'auto-primary-0' : `${tz}-${result.length}`,
         timeZone: tz,
-        label: tz === local ? 'Local' : undefined,
+        pinned: result.length === 0,
       });
     }
   }

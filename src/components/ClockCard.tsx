@@ -4,8 +4,10 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Globe,
   Moon,
   Pencil,
+  Pin,
   Sun,
   Sunrise,
   Sunset,
@@ -26,6 +28,8 @@ interface ClockCardProps {
   onRemove?: (id: string) => void;
   onRename?: (id: string, label: string) => void;
   onMove?: (id: string, direction: -1 | 1) => void;
+  onTogglePin?: (id: string) => void;
+  onEditTimeZone?: (id: string) => void;
 }
 
 export const ClockCard: React.FC<ClockCardProps> = React.memo(
@@ -40,6 +44,8 @@ export const ClockCard: React.FC<ClockCardProps> = React.memo(
     onRemove,
     onRename,
     onMove,
+    onTogglePin,
+    onEditTimeZone,
   }) => {
     const [editing, setEditing] = useState(false);
     const [draftLabel, setDraftLabel] = useState(zone.label || '');
@@ -68,7 +74,7 @@ export const ClockCard: React.FC<ClockCardProps> = React.memo(
       <article
         className={`clock-card ${isPip ? 'clock-card--pip' : ''} ${
           isCompact ? 'clock-card--compact' : ''
-        } clock-card--${settings.clockStyle}`}
+        } ${zone.pinned && !isPip ? 'clock-card--pinned' : ''} clock-card--${settings.clockStyle}`}
       >
         <div className="clock-card__header">
           <div className="clock-card__title-group">
@@ -118,6 +124,33 @@ export const ClockCard: React.FC<ClockCardProps> = React.memo(
 
           {!isPip && (
             <div className="clock-card__actions">
+              {onTogglePin && (
+                <button
+                  type="button"
+                  className={`icon-btn icon-btn--xs ${zone.pinned ? 'icon-btn--pinned' : ''}`}
+                  onClick={() => onTogglePin(zone.id)}
+                  title={
+                    zone.pinned
+                      ? 'Pinned to floating screen (click to unpin)'
+                      : 'Pin only selected timezone(s) to floating screen'
+                  }
+                  aria-label={zone.pinned ? `Unpin ${displayName}` : `Pin ${displayName} to screen`}
+                  aria-pressed={Boolean(zone.pinned)}
+                >
+                  <Pin size={13} />
+                </button>
+              )}
+              {onEditTimeZone && (
+                <button
+                  type="button"
+                  className="icon-btn icon-btn--xs"
+                  onClick={() => onEditTimeZone(zone.id)}
+                  title="Change timezone"
+                  aria-label={`Change timezone for ${displayName}`}
+                >
+                  <Globe size={13} />
+                </button>
+              )}
               {index > 0 && onMove && (
                 <button
                   type="button"
@@ -218,6 +251,12 @@ export const ClockCard: React.FC<ClockCardProps> = React.memo(
           </div>
 
           <div className="clock-card__badges">
+            {zone.pinned && !isPip && (
+              <span className="pill pill--pinned" title="Included in your pinned floating screen">
+                <Pin size={10} />
+                Pinned
+              </span>
+            )}
             {settings.showWorkingHours && time.isWorkingHours && !isCompact && (
               <span className="pill pill--work" title="Standard business hours (9 AM – 5 PM)">
                 <Briefcase size={10} />
@@ -226,7 +265,11 @@ export const ClockCard: React.FC<ClockCardProps> = React.memo(
             )}
             {settings.showRelativeDiff && (
               <span
-                className={`pill ${time.relativeDiff === 'Local' ? 'pill--local' : 'pill--neutral'}`}
+                className={`pill ${
+                  time.relativeDiff === 'Base' || time.relativeDiff === 'Local'
+                    ? 'pill--local'
+                    : 'pill--neutral'
+                }`}
               >
                 {time.relativeDiff}
               </span>
